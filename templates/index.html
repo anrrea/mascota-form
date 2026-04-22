@@ -1,0 +1,1388 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sistema de Pesaje Ganadero</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@300;400;500&display=swap');
+
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --surface2: #1c2230;
+    --border: #2a3444;
+    --accent: #f0b429;
+    --accent2: #3ecf8e;
+    --accent3: #e05c4a;
+    --accent4: #5b7cfa;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --radius: 12px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    min-height: 100vh;
+  }
+
+  /* ---- HEADER ---- */
+  header {
+    background: linear-gradient(135deg, #0d1117 0%, #161b22 100%);
+    border-bottom: 1px solid var(--border);
+    padding: 20px 32px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    backdrop-filter: blur(10px);
+  }
+  header .logo { font-size: 28px; }
+  header h1 {
+    font-family: 'Syne', sans-serif;
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+  }
+  header h1 span { color: var(--accent); }
+  header .sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  header .status-pill {
+    margin-left: auto;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 6px 14px;
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  header .status-pill .dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  header .status-pill.loaded .dot { background: var(--accent2); animation: pulse 2s infinite; }
+  header .status-pill.loaded { color: var(--accent2); border-color: var(--accent2)33; }
+
+  @keyframes pulse {
+    0%,100% { opacity:1; } 50% { opacity:0.4; }
+  }
+
+  /* ---- DROP ZONE ---- */
+  #drop-zone {
+    margin: 48px auto;
+    max-width: 560px;
+    border: 2px dashed var(--border);
+    border-radius: 20px;
+    padding: 60px 40px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.3s;
+    background: radial-gradient(ellipse at center, #161b22 0%, #0d1117 100%);
+    position: relative;
+    overflow: hidden;
+  }
+  #drop-zone::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    border-radius: 20px;
+    background: linear-gradient(135deg, var(--accent)22, transparent 50%, var(--accent2)22);
+    opacity: 0;
+    transition: opacity 0.3s;
+    pointer-events: none;
+  }
+  #drop-zone:hover, #drop-zone.drag-over {
+    border-color: var(--accent);
+    transform: translateY(-2px);
+  }
+  #drop-zone:hover::before, #drop-zone.drag-over::before { opacity: 1; }
+  #drop-zone .icon { font-size: 56px; margin-bottom: 16px; display: block; }
+  #drop-zone h2 { font-family: 'Syne', sans-serif; font-size: 22px; font-weight: 700; margin-bottom: 8px; }
+  #drop-zone p { color: var(--muted); font-size: 13px; line-height: 1.6; }
+  #drop-zone .hint {
+    margin-top: 20px;
+    display: inline-block;
+    background: var(--accent)15;
+    border: 1px solid var(--accent)44;
+    color: var(--accent);
+    border-radius: 8px;
+    padding: 8px 16px;
+    font-size: 12px;
+  }
+  #file-input { display: none; }
+
+  /* ---- DASHBOARD ---- */
+  #dashboard { display: none; padding: 24px 32px 48px; max-width: 1400px; margin: 0 auto; }
+
+  /* TABS */
+  .tabs-nav {
+    display: flex;
+    gap: 4px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 28px;
+    overflow-x: auto;
+    padding-bottom: 0;
+  }
+  .tabs-nav button {
+    background: none;
+    border: none;
+    color: var(--muted);
+    font-family: 'DM Mono', monospace;
+    font-size: 12px;
+    padding: 10px 18px;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    white-space: nowrap;
+    transition: all 0.2s;
+    border-radius: 6px 6px 0 0;
+  }
+  .tabs-nav button:hover { color: var(--text); background: var(--surface); }
+  .tabs-nav button.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+    background: var(--surface);
+  }
+  .tab-content { display: none; }
+  .tab-content.active { display: block; }
+
+  /* KPI GRID */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 16px;
+    margin-bottom: 28px;
+  }
+  .kpi-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    position: relative;
+    overflow: hidden;
+    transition: transform 0.2s, border-color 0.2s;
+  }
+  .kpi-card:hover { transform: translateY(-2px); border-color: var(--border); }
+  .kpi-card::after {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+  }
+  .kpi-card.yellow::after { background: var(--accent); }
+  .kpi-card.green::after { background: var(--accent2); }
+  .kpi-card.red::after { background: var(--accent3); }
+  .kpi-card.blue::after { background: var(--accent4); }
+  .kpi-card .label { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 8px; }
+  .kpi-card .value { font-family: 'Syne', sans-serif; font-size: 28px; font-weight: 800; line-height: 1; }
+  .kpi-card .unit { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .kpi-card.yellow .value { color: var(--accent); }
+  .kpi-card.green .value { color: var(--accent2); }
+  .kpi-card.red .value { color: var(--accent3); }
+  .kpi-card.blue .value { color: var(--accent4); }
+
+  /* CHART GRID */
+  .charts-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    margin-bottom: 28px;
+  }
+  .charts-grid.three { grid-template-columns: 1fr 1fr 1fr; }
+  .charts-grid.full { grid-template-columns: 1fr; }
+  @media (max-width: 900px) {
+    .charts-grid, .charts-grid.three { grid-template-columns: 1fr; }
+  }
+  .chart-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+  }
+  .chart-card h3 {
+    font-family: 'Syne', sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 16px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .chart-card h3 .badge {
+    display: inline-block;
+    background: var(--accent)20;
+    color: var(--accent);
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 10px;
+    margin-left: 8px;
+    vertical-align: middle;
+  }
+  .chart-wrap { position: relative; height: 260px; }
+  .chart-wrap.tall { height: 340px; }
+  .chart-wrap.short { height: 200px; }
+
+  /* TABLE */
+  .table-wrap { overflow-x: auto; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  thead tr {
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+  }
+  thead th {
+    padding: 10px 14px;
+    text-align: left;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--muted);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  thead th:hover { color: var(--accent); }
+  thead th .sort-icon { margin-left: 4px; opacity: 0.4; }
+  tbody tr {
+    border-bottom: 1px solid var(--border)66;
+    transition: background 0.15s;
+  }
+  tbody tr:hover { background: var(--surface2); }
+  tbody td { padding: 10px 14px; }
+  .badge-ok { background: var(--accent2)20; color: var(--accent2); border-radius: 4px; padding: 2px 8px; font-size: 10px; }
+  .badge-warn { background: var(--accent)20; color: var(--accent); border-radius: 4px; padding: 2px 8px; font-size: 10px; }
+  .badge-bad { background: var(--accent3)20; color: var(--accent3); border-radius: 4px; padding: 2px 8px; font-size: 10px; }
+  .badge-info { background: var(--accent4)20; color: var(--accent4); border-radius: 4px; padding: 2px 8px; font-size: 10px; }
+
+  /* FILTERS */
+  .filters {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-bottom: 20px;
+  }
+  .filters label { font-size: 11px; color: var(--muted); }
+  .filters select, .filters input {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 7px 12px;
+    font-family: 'DM Mono', monospace;
+    font-size: 12px;
+    cursor: pointer;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .filters select:focus, .filters input:focus { border-color: var(--accent); }
+  .filters input { width: 140px; }
+
+  /* RANKING */
+  .ranking-list { display: flex; flex-direction: column; gap: 8px; }
+  .rank-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: var(--surface2);
+    border-radius: 8px;
+    padding: 12px 16px;
+    border: 1px solid var(--border);
+    transition: all 0.2s;
+  }
+  .rank-item:hover { border-color: var(--accent)44; transform: translateX(4px); }
+  .rank-num {
+    font-family: 'Syne', sans-serif;
+    font-size: 20px;
+    font-weight: 800;
+    width: 32px;
+    text-align: center;
+    flex-shrink: 0;
+  }
+  .rank-num.gold { color: #ffd700; }
+  .rank-num.silver { color: #c0c0c0; }
+  .rank-num.bronze { color: #cd7f32; }
+  .rank-num.normal { color: var(--muted); }
+  .rank-body { flex: 1; }
+  .rank-id { font-weight: 500; font-size: 13px; margin-bottom: 2px; }
+  .rank-meta { font-size: 11px; color: var(--muted); }
+  .rank-gdp {
+    font-family: 'Syne', sans-serif;
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--accent2);
+    flex-shrink: 0;
+  }
+  .rank-bar-wrap { width: 100px; height: 6px; background: var(--border); border-radius: 3px; flex-shrink: 0; }
+  .rank-bar { height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--accent2), var(--accent)); transition: width 0.8s cubic-bezier(0.4,0,0.2,1); }
+
+  /* FLUJO / FUNNEL */
+  .funnel { display: flex; flex-direction: column; gap: 12px; }
+  .funnel-step {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .funnel-label { width: 160px; font-size: 11px; color: var(--muted); text-align: right; flex-shrink: 0; }
+  .funnel-bar-bg { flex: 1; height: 36px; background: var(--surface2); border-radius: 8px; overflow: hidden; position: relative; }
+  .funnel-bar-fill {
+    height: 100%;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    padding-left: 12px;
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    transition: width 1s cubic-bezier(0.4,0,0.2,1);
+  }
+  .funnel-value { width: 80px; font-family: 'Syne', sans-serif; font-size: 15px; font-weight: 700; flex-shrink: 0; }
+  .funnel-connector {
+    width: 2px; height: 12px;
+    background: var(--border);
+    margin-left: calc(160px + 16px);
+  }
+
+  /* ALERT BANNER */
+  .alert-banner {
+    background: var(--accent3)15;
+    border: 1px solid var(--accent3)44;
+    border-radius: var(--radius);
+    padding: 14px 18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 20px;
+  }
+  .alert-banner .icon { font-size: 18px; flex-shrink: 0; margin-top: 1px; }
+  .alert-banner h4 { font-size: 13px; color: var(--accent3); margin-bottom: 4px; }
+  .alert-banner p { font-size: 12px; color: var(--muted); }
+
+  /* SHEET SELECTOR */
+  .sheet-selector {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+  }
+  .sheet-selector button {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    border-radius: 8px;
+    padding: 7px 14px;
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .sheet-selector button:hover { border-color: var(--accent)66; color: var(--text); }
+  .sheet-selector button.active { background: var(--accent)15; border-color: var(--accent); color: var(--accent); }
+
+  /* EXPORT BTN */
+  .export-btn {
+    background: var(--accent2)15;
+    border: 1px solid var(--accent2)44;
+    color: var(--accent2);
+    border-radius: 8px;
+    padding: 8px 16px;
+    font-family: 'DM Mono', monospace;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .export-btn:hover { background: var(--accent2)25; }
+
+  /* PROGRESS BAR EN TABLA */
+  .mini-bar-wrap { display: flex; align-items: center; gap: 8px; }
+  .mini-bar { height: 4px; border-radius: 2px; flex-shrink: 0; }
+
+  /* RESUMEN POR LOTE */
+  .lote-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; margin-bottom: 24px; }
+  .lote-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    transition: all 0.2s;
+  }
+  .lote-card:hover { border-color: var(--accent4)66; transform: translateY(-2px); }
+  .lote-card .lote-name { font-family: 'Syne', sans-serif; font-size: 15px; font-weight: 700; margin-bottom: 12px; color: var(--accent4); }
+  .lote-card .lote-stat { display: flex; justify-content: space-between; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--border)55; font-size: 11px; }
+  .lote-card .lote-stat:last-child { border-bottom: none; }
+  .lote-card .lote-stat .lk { color: var(--muted); }
+  .lote-card .lote-stat .lv { font-weight: 500; }
+
+  /* SECTION TITLE */
+  .section-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    color: var(--muted);
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .section-title::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+  /* TOOLTIP personalizado */
+  #tooltip {
+    position: fixed;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 12px;
+    pointer-events: none;
+    z-index: 999;
+    display: none;
+    max-width: 200px;
+    box-shadow: 0 8px 24px #00000066;
+  }
+
+  /* SCROLL */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+</style>
+</head>
+<body>
+
+<header>
+  <span class="logo">🐄</span>
+  <div>
+    <h1>Pesaje <span>Ganadero</span></h1>
+    <div class="sub">Sistema de análisis de GDP y seguimiento de ganado</div>
+  </div>
+  <div class="status-pill" id="status-pill">
+    <div class="dot"></div>
+    <span id="status-text">Sin datos</span>
+  </div>
+</header>
+
+<!-- DROP ZONE -->
+<div id="drop-zone" onclick="document.getElementById('file-input').click()">
+  <span class="icon">📊</span>
+  <h2>Arrastrá tu Excel acá</h2>
+  <p>Soltá el archivo directamente o hacé clic para seleccionarlo.<br>Compatible con .xlsx — detecta todas las hojas automáticamente.</p>
+  <span class="hint">↑ Arrastrá el archivo .xlsx acá ↑</span>
+  <input type="file" id="file-input" accept=".xlsx,.xls">
+</div>
+
+<!-- DASHBOARD -->
+<div id="dashboard">
+  <!-- TABS -->
+  <div class="tabs-nav">
+    <button class="active" onclick="switchTab('resumen')">📈 Resumen General</button>
+    <button onclick="switchTab('graficos')">🍕 Gráficos</button>
+    <button onclick="switchTab('flujo')">🔀 Flujo GDP</button>
+    <button onclick="switchTab('ranking')">🏆 Ranking</button>
+    <button onclick="switchTab('tabla')">📋 Tabla Completa</button>
+    <button onclick="switchTab('lotes')">🗂 Por Lote</button>
+  </div>
+
+  <!-- TAB: RESUMEN -->
+  <div id="tab-resumen" class="tab-content active">
+    <div id="kpi-grid" class="kpi-grid"></div>
+    <div id="alert-container"></div>
+    <div class="charts-grid">
+      <div class="chart-card">
+        <h3>GDP Promedio por Hoja <span class="badge">kg/día</span></h3>
+        <div class="chart-wrap"><canvas id="chart-gdp-hoja"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <h3>Distribución por Estado <span class="badge">todos los animales</span></h3>
+        <div class="chart-wrap"><canvas id="chart-donut"></canvas></div>
+      </div>
+    </div>
+    <div class="charts-grid">
+      <div class="chart-card">
+        <h3>Evolución de Peso Total por Hoja</h3>
+        <div class="chart-wrap"><canvas id="chart-peso-total"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <h3>Top 10 — Ganancia Total (kg)</h3>
+        <div class="chart-wrap"><canvas id="chart-top10"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB: GRÁFICOS -->
+  <div id="tab-graficos" class="tab-content">
+    <div class="sheet-selector" id="sheet-selector-graficos"></div>
+    <div class="kpi-grid" id="kpi-hoja"></div>
+    <div class="charts-grid">
+      <div class="chart-card">
+        <h3>Torta — Distribución GDP por Estado</h3>
+        <div class="chart-wrap"><canvas id="chart-pie-estado"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <h3>Histograma de GDP (kg/día)</h3>
+        <div class="chart-wrap"><canvas id="chart-hist-gdp"></canvas></div>
+      </div>
+    </div>
+    <div class="charts-grid">
+      <div class="chart-card">
+        <h3>Scatter — Peso Inicial vs GDP</h3>
+        <div class="chart-wrap"><canvas id="chart-scatter"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <h3>Ganancia Total por Animal (Top 20)</h3>
+        <div class="chart-wrap"><canvas id="chart-ganancia-bar"></canvas></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB: FLUJO -->
+  <div id="tab-flujo" class="tab-content">
+    <div class="sheet-selector" id="sheet-selector-flujo"></div>
+    <div class="section-title">Flujo de clasificación por GDP</div>
+    <div class="charts-grid">
+      <div class="chart-card" style="grid-column: 1/-1;">
+        <h3>Cascada de categorías GDP</h3>
+        <div class="chart-wrap tall"><canvas id="chart-flujo-bar"></canvas></div>
+      </div>
+    </div>
+    <div class="section-title" style="margin-top: 28px;">Embudo de rendimiento</div>
+    <div class="chart-card">
+      <h3>Distribución por rango de GDP (kg/día)</h3>
+      <div id="funnel-container" class="funnel" style="padding: 20px 0;"></div>
+    </div>
+    <div style="margin-top: 20px;">
+      <div class="section-title">Animales con 3 pesajes</div>
+      <div id="tres-pesajes-container"></div>
+    </div>
+  </div>
+
+  <!-- TAB: RANKING -->
+  <div id="tab-ranking" class="tab-content">
+    <div class="filters">
+      <label>Hoja:</label>
+      <select id="rank-hoja-sel" onchange="renderRanking()"></select>
+      <label>Lote:</label>
+      <select id="rank-lote-sel" onchange="renderRanking()"></select>
+      <label>Mostrar:</label>
+      <select id="rank-n-sel" onchange="renderRanking()">
+        <option value="10">Top 10</option>
+        <option value="20">Top 20</option>
+        <option value="all">Todos</option>
+      </select>
+      <label>
+        <input type="checkbox" id="rank-invert" onchange="renderRanking()"> Peores primero
+      </label>
+    </div>
+    <div id="ranking-list" class="ranking-list"></div>
+  </div>
+
+  <!-- TAB: TABLA -->
+  <div id="tab-tabla" class="tab-content">
+    <div class="filters">
+      <label>Hoja:</label>
+      <select id="tabla-hoja-sel" onchange="renderTabla()"></select>
+      <label>Lote:</label>
+      <select id="tabla-lote-sel" onchange="renderTabla()"></select>
+      <label>Estado:</label>
+      <select id="tabla-estado-sel" onchange="renderTabla()">
+        <option value="">Todos</option>
+        <option value="Excelente">Excelente</option>
+        <option value="Bueno">Bueno</option>
+        <option value="Regular">Regular</option>
+        <option value="Bajo">Bajo</option>
+      </select>
+      <input type="text" id="tabla-search" placeholder="Buscar IDV..." oninput="renderTabla()">
+      <button class="export-btn" onclick="exportCSV()">⬇ Exportar CSV</button>
+    </div>
+    <div id="alert-tabla"></div>
+    <div class="table-wrap">
+      <table id="main-table">
+        <thead>
+          <tr>
+            <th onclick="sortTable('IDV')">IDV <span class="sort-icon">↕</span></th>
+            <th onclick="sortTable('HOJA')">Hoja <span class="sort-icon">↕</span></th>
+            <th onclick="sortTable('LOTE')">Lote <span class="sort-icon">↕</span></th>
+            <th onclick="sortTable('PESO_INI')">Peso Ini. <span class="sort-icon">↕</span></th>
+            <th onclick="sortTable('PESO_FIN')">Peso Fin. <span class="sort-icon">↕</span></th>
+            <th onclick="sortTable('GANANCIA')">Ganancia <span class="sort-icon">↕</span></th>
+            <th onclick="sortTable('DIAS')">Días <span class="sort-icon">↕</span></th>
+            <th onclick="sortTable('GDP')">GDP kg/día <span class="sort-icon">↕</span></th>
+            <th>Estado</th>
+          </tr>
+        </thead>
+        <tbody id="main-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- TAB: LOTES -->
+  <div id="tab-lotes" class="tab-content">
+    <div class="section-title">Resumen por lote</div>
+    <div id="lotes-grid" class="lote-grid"></div>
+    <div class="section-title" style="margin-top: 8px;">Comparativa de lotes</div>
+    <div class="chart-card">
+      <h3>GDP Promedio por Lote</h3>
+      <div class="chart-wrap tall"><canvas id="chart-lotes-bar"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<div id="tooltip"></div>
+
+<script>
+// ============================================================
+// GLOBALS
+// ============================================================
+let allAnimals = [];         // array de objetos procesados
+let sheets = [];             // nombres de hojas
+let currentSheet = null;
+let sortCol = 'GDP';
+let sortAsc = false;
+let charts = {};
+
+// ============================================================
+// DROP + FILE INPUT
+// ============================================================
+const dropZone = document.getElementById('drop-zone');
+const fileInput = document.getElementById('file-input');
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.classList.remove('drag-over'); processFile(e.dataTransfer.files[0]); });
+fileInput.addEventListener('change', e => processFile(e.target.files[0]));
+
+function processFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => parseXLSX(e.target.result, file.name);
+  reader.readAsArrayBuffer(file);
+}
+
+// ============================================================
+// PARSE XLSX
+// ============================================================
+function parseXLSX(buffer, filename) {
+  const wb = XLSX.read(buffer, { type: 'array', cellDates: true });
+  allAnimals = [];
+  sheets = wb.SheetNames;
+
+  sheets.forEach(sheetName => {
+    const ws = wb.Sheets[sheetName];
+    const rows = XLSX.utils.sheet_to_json(ws, { defval: null });
+    if (!rows.length) return;
+
+    // Detectar columnas clave de forma flexible
+    const sample = rows[0];
+    const keys = Object.keys(sample).map(k => k.trim().toUpperCase());
+    const findCol = (...names) => Object.keys(sample).find(k => names.includes(k.trim().toUpperCase())) || null;
+
+    const colIDV = findCol('IDV', 'ID', 'ARETE', 'ANIMAL');
+    const colPeso = findCol('PESO', 'KG', 'WEIGHT');
+    const colFecha = findCol('FECHA', 'DATE', 'DT');
+    const colLote = findCol('CARIMBO', 'LOTE', 'GRUPO', 'BATCH');
+    const colGdp = findCol('GDP', 'GANANCIA_DIARIA', 'DAILY_GAIN');
+    const colDias = findCol('DIAS', 'DAYS', 'INTERVALO');
+
+    if (!colIDV || !colPeso) return;
+
+    // Agrupar por IDV
+    const map = {};
+    rows.forEach(r => {
+      const id = String(r[colIDV] ?? '').trim();
+      if (!id || id === 'null' || id === '') return;
+      if (!map[id]) map[id] = { rows: [], lote: r[colLote] ? String(r[colLote]).trim() : 'Sin lote' };
+      map[id].rows.push(r);
+    });
+
+    // Calcular GDP para cada animal
+    Object.entries(map).forEach(([id, { rows: animalRows, lote }]) => {
+      // Ordenar por fecha si existe
+      if (colFecha) {
+        animalRows.sort((a, b) => {
+          const fa = a[colFecha] ? new Date(a[colFecha]) : 0;
+          const fb = b[colFecha] ? new Date(b[colFecha]) : 0;
+          return fa - fb;
+        });
+      }
+
+      if (animalRows.length < 2) return;
+
+      const first = animalRows[0];
+      const last = animalRows[animalRows.length - 1];
+      const pesoIni = parseFloat(first[colPeso]);
+      const pesoFin = parseFloat(last[colPeso]);
+      if (isNaN(pesoIni) || isNaN(pesoFin)) return;
+
+      let dias = null;
+      if (colDias && last[colDias]) {
+        dias = parseFloat(last[colDias]);
+      } else if (colFecha && first[colFecha] && last[colFecha]) {
+        const fi = new Date(first[colFecha]);
+        const fl = new Date(last[colFecha]);
+        dias = Math.round(Math.abs(fl - fi) / 86400000);
+      }
+
+      let gdp = null;
+      if (colGdp && last[colGdp]) {
+        gdp = parseFloat(last[colGdp]);
+      } else if (dias && dias > 0) {
+        gdp = (pesoFin - pesoIni) / dias;
+      }
+
+      const ganancia = pesoFin - pesoIni;
+      const nPesajes = animalRows.length;
+
+      // Estado según GDP
+      let estado = 'Sin GDP';
+      if (gdp !== null && !isNaN(gdp)) {
+        if (gdp >= 0.9) estado = 'Excelente';
+        else if (gdp >= 0.6) estado = 'Bueno';
+        else if (gdp >= 0.3) estado = 'Regular';
+        else estado = 'Bajo';
+      }
+
+      allAnimals.push({
+        IDV: id,
+        HOJA: sheetName,
+        LOTE: lote,
+        PESO_INI: pesoIni,
+        PESO_FIN: pesoFin,
+        GANANCIA: parseFloat(ganancia.toFixed(2)),
+        DIAS: dias,
+        GDP: gdp !== null && !isNaN(gdp) ? parseFloat(gdp.toFixed(3)) : null,
+        ESTADO: estado,
+        N_PESAJES: nPesajes,
+        ROWS: animalRows
+      });
+    });
+  });
+
+  if (!allAnimals.length) {
+    alert('No se pudieron procesar animales del archivo. Verificá que tenga columnas IDV y PESO.');
+    return;
+  }
+
+  currentSheet = sheets[0];
+  initDashboard(filename);
+}
+
+// ============================================================
+// INIT DASHBOARD
+// ============================================================
+function initDashboard(filename) {
+  document.getElementById('drop-zone').style.display = 'none';
+  document.getElementById('dashboard').style.display = 'block';
+
+  // Status pill
+  const pill = document.getElementById('status-pill');
+  pill.classList.add('loaded');
+  document.getElementById('status-text').textContent = `${filename} · ${allAnimals.length} animales`;
+
+  // Poblar selects
+  const hojas = [...new Set(allAnimals.map(a => a.HOJA))];
+  populateSelect('rank-hoja-sel', hojas);
+  populateSelect('tabla-hoja-sel', hojas);
+
+  // Sheet selectors en tabs
+  buildSheetSelector('sheet-selector-graficos', hojas, h => { currentSheet = h; renderGraficos(); });
+  buildSheetSelector('sheet-selector-flujo', hojas, h => { currentSheet = h; renderFlujo(); });
+
+  updateLoteSelects();
+  renderAll();
+}
+
+function populateSelect(id, options, allOption = true) {
+  const sel = document.getElementById(id);
+  if (!sel) return;
+  sel.innerHTML = (allOption ? '<option value="">Todas</option>' : '') +
+    options.map(o => `<option value="${o}">${o}</option>`).join('');
+}
+
+function buildSheetSelector(containerId, hojas, callback) {
+  const c = document.getElementById(containerId);
+  if (!c) return;
+  c.innerHTML = '';
+  hojas.forEach((h, i) => {
+    const btn = document.createElement('button');
+    btn.textContent = h;
+    if (i === 0) btn.classList.add('active');
+    btn.onclick = () => {
+      c.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      callback(h);
+    };
+    c.appendChild(btn);
+  });
+}
+
+function updateLoteSelects() {
+  const hojaFil = document.getElementById('rank-hoja-sel')?.value || '';
+  const hojaFilT = document.getElementById('tabla-hoja-sel')?.value || '';
+  const lotesRank = [...new Set(allAnimals.filter(a => !hojaFil || a.HOJA === hojaFil).map(a => a.LOTE))];
+  const lotesTabla = [...new Set(allAnimals.filter(a => !hojaFilT || a.HOJA === hojaFilT).map(a => a.LOTE))];
+  populateSelect('rank-lote-sel', lotesRank);
+  populateSelect('tabla-lote-sel', lotesTabla);
+}
+
+document.getElementById('rank-hoja-sel')?.addEventListener('change', () => { updateLoteSelects(); renderRanking(); });
+document.getElementById('tabla-hoja-sel')?.addEventListener('change', () => { updateLoteSelects(); renderTabla(); });
+
+// ============================================================
+// RENDER ALL
+// ============================================================
+function renderAll() {
+  renderResumen();
+  renderGraficos();
+  renderFlujo();
+  renderRanking();
+  renderTabla();
+  renderLotes();
+}
+
+// ============================================================
+// TAB SWITCH
+// ============================================================
+function switchTab(tab) {
+  document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tabs-nav button').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + tab).classList.add('active');
+  const idx = ['resumen','graficos','flujo','ranking','tabla','lotes'].indexOf(tab);
+  document.querySelectorAll('.tabs-nav button')[idx]?.classList.add('active');
+}
+
+// ============================================================
+// UTILS
+// ============================================================
+function avg(arr) { return arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0; }
+function sum(arr) { return arr.reduce((a, b) => a + b, 0); }
+function gdpOk(a) { return a.GDP !== null && !isNaN(a.GDP); }
+function estadoColor(e) {
+  return { 'Excelente': '#3ecf8e', 'Bueno': '#5b7cfa', 'Regular': '#f0b429', 'Bajo': '#e05c4a', 'Sin GDP': '#8b949e' }[e] || '#8b949e';
+}
+function destroyChart(id) { if (charts[id]) { charts[id].destroy(); delete charts[id]; } }
+
+function mkChart(id, config) {
+  destroyChart(id);
+  const ctx = document.getElementById(id)?.getContext('2d');
+  if (!ctx) return;
+  charts[id] = new Chart(ctx, config);
+}
+
+const CHART_DEFAULTS = {
+  color: '#e6edf3',
+  borderColor: '#2a3444',
+  plugins: {
+    legend: { labels: { color: '#8b949e', font: { family: 'DM Mono', size: 11 } } },
+    tooltip: {
+      backgroundColor: '#1c2230',
+      borderColor: '#2a3444',
+      borderWidth: 1,
+      titleColor: '#e6edf3',
+      bodyColor: '#8b949e',
+      titleFont: { family: 'DM Mono' },
+      bodyFont: { family: 'DM Mono' }
+    }
+  },
+  scales: {
+    x: { ticks: { color: '#8b949e', font: { family: 'DM Mono', size: 10 } }, grid: { color: '#2a344455' } },
+    y: { ticks: { color: '#8b949e', font: { family: 'DM Mono', size: 10 } }, grid: { color: '#2a344455' } }
+  }
+};
+
+function chartCfg(type, data, options = {}) {
+  return {
+    type,
+    data,
+    options: deepMerge({ ...CHART_DEFAULTS }, options)
+  };
+}
+
+function deepMerge(target, source) {
+  for (const key in source) {
+    if (source[key] && typeof source[key] === 'object' && !Array.isArray(source[key])) {
+      target[key] = deepMerge(target[key] || {}, source[key]);
+    } else {
+      target[key] = source[key];
+    }
+  }
+  return target;
+}
+
+// ============================================================
+// RESUMEN
+// ============================================================
+function renderResumen() {
+  const total = allAnimals.length;
+  const conGDP = allAnimals.filter(gdpOk);
+  const gdpAvg = avg(conGDP.map(a => a.GDP)).toFixed(3);
+  const gananciaTotal = sum(allAnimals.map(a => a.GANANCIA)).toFixed(0);
+  const bajo15 = allAnimals.filter(a => gdpOk(a) && a.GDP < quantile(conGDP.map(a => a.GDP), 0.15));
+  const tresPesajes = allAnimals.filter(a => a.N_PESAJES >= 3).length;
+
+  document.getElementById('kpi-grid').innerHTML = `
+    <div class="kpi-card yellow"><div class="label">Total Animales</div><div class="value">${total}</div><div class="unit">registros procesados</div></div>
+    <div class="kpi-card green"><div class="label">GDP Promedio</div><div class="value">${gdpAvg}</div><div class="unit">kg/día</div></div>
+    <div class="kpi-card blue"><div class="label">Ganancia Total</div><div class="value">${Number(gananciaTotal).toLocaleString()}</div><div class="unit">kg acumulados</div></div>
+    <div class="kpi-card red"><div class="label">Bajo rendimiento</div><div class="value">${bajo15.length}</div><div class="unit">animales (15% inferior)</div></div>
+    <div class="kpi-card yellow"><div class="label">3 Pesajes</div><div class="value">${tresPesajes}</div><div class="unit">animales jóvenes</div></div>
+    <div class="kpi-card blue"><div class="label">Hojas</div><div class="value">${sheets.length}</div><div class="unit">lotes de pesaje</div></div>
+  `;
+
+  // Alerta
+  if (bajo15.length > 0) {
+    document.getElementById('alert-container').innerHTML = `
+      <div class="alert-banner">
+        <span class="icon">⚠️</span>
+        <div>
+          <h4>Animales de bajo rendimiento detectados</h4>
+          <p>${bajo15.length} animales están en el 15% inferior de GDP: ${bajo15.slice(0, 5).map(a => a.IDV).join(', ')}${bajo15.length > 5 ? ` y ${bajo15.length - 5} más...` : '.'}</p>
+        </div>
+      </div>`;
+  }
+
+  // GDP por hoja
+  const hojasData = sheets.map(h => {
+    const animals = allAnimals.filter(a => a.HOJA === h && gdpOk(a));
+    return { hoja: h, gdp: animals.length ? avg(animals.map(a => a.GDP)) : 0 };
+  });
+
+  mkChart('chart-gdp-hoja', chartCfg('bar', {
+    labels: hojasData.map(d => d.hoja),
+    datasets: [{
+      label: 'GDP Promedio (kg/día)',
+      data: hojasData.map(d => d.gdp.toFixed(3)),
+      backgroundColor: hojasData.map((d, i) => ['#f0b429', '#3ecf8e', '#5b7cfa', '#e05c4a', '#a78bfa', '#34d399'][i % 6] + 'cc'),
+      borderColor: hojasData.map((d, i) => ['#f0b429', '#3ecf8e', '#5b7cfa', '#e05c4a', '#a78bfa', '#34d399'][i % 6]),
+      borderWidth: 1, borderRadius: 6
+    }]
+  }, { plugins: { legend: { display: false } } }));
+
+  // Donut estados
+  const estados = ['Excelente', 'Bueno', 'Regular', 'Bajo'];
+  const estadosCounts = estados.map(e => allAnimals.filter(a => a.ESTADO === e).length);
+  mkChart('chart-donut', {
+    type: 'doughnut',
+    data: {
+      labels: estados,
+      datasets: [{
+        data: estadosCounts,
+        backgroundColor: ['#3ecf8e99', '#5b7cfa99', '#f0b42999', '#e05c4a99'],
+        borderColor: ['#3ecf8e', '#5b7cfa', '#f0b429', '#e05c4a'],
+        borderWidth: 2
+      }]
+    },
+    options: {
+      cutout: '65%',
+      plugins: {
+        legend: { position: 'right', labels: { color: '#8b949e', font: { family: 'DM Mono', size: 11 }, padding: 16 } },
+        tooltip: { ...CHART_DEFAULTS.plugins.tooltip }
+      }
+    }
+  });
+
+  // Peso total por hoja
+  const pesoIni = sheets.map(h => sum(allAnimals.filter(a => a.HOJA === h).map(a => a.PESO_INI)));
+  const pesoFin = sheets.map(h => sum(allAnimals.filter(a => a.HOJA === h).map(a => a.PESO_FIN)));
+  mkChart('chart-peso-total', chartCfg('bar', {
+    labels: sheets,
+    datasets: [
+      { label: 'Peso Inicial (kg)', data: pesoIni.map(v => v.toFixed(0)), backgroundColor: '#5b7cfa55', borderColor: '#5b7cfa', borderWidth: 1, borderRadius: 4 },
+      { label: 'Peso Final (kg)', data: pesoFin.map(v => v.toFixed(0)), backgroundColor: '#3ecf8e55', borderColor: '#3ecf8e', borderWidth: 1, borderRadius: 4 }
+    ]
+  }));
+
+  // Top 10 ganancia
+  const top10 = [...allAnimals].sort((a, b) => b.GANANCIA - a.GANANCIA).slice(0, 10);
+  mkChart('chart-top10', chartCfg('bar', {
+    labels: top10.map(a => a.IDV),
+    datasets: [{
+      label: 'Ganancia (kg)',
+      data: top10.map(a => a.GANANCIA),
+      backgroundColor: top10.map((_, i) => `hsl(${150 + i * 6}, 70%, 55%)99`),
+      borderColor: top10.map((_, i) => `hsl(${150 + i * 6}, 70%, 55%)`),
+      borderWidth: 1, borderRadius: 4
+    }]
+  }, { indexAxis: 'y', plugins: { legend: { display: false } } }));
+}
+
+// ============================================================
+// GRÁFICOS
+// ============================================================
+function renderGraficos() {
+  const filtrados = currentSheet ? allAnimals.filter(a => a.HOJA === currentSheet) : allAnimals;
+  const conGDP = filtrados.filter(gdpOk);
+
+  // KPI hoja
+  const gdpAvgH = avg(conGDP.map(a => a.GDP));
+  const gananciaAvgH = avg(filtrados.map(a => a.GANANCIA));
+  document.getElementById('kpi-hoja').innerHTML = `
+    <div class="kpi-card green"><div class="label">GDP Promedio</div><div class="value">${gdpAvgH.toFixed(3)}</div><div class="unit">kg/día</div></div>
+    <div class="kpi-card yellow"><div class="label">Animales</div><div class="value">${filtrados.length}</div><div class="unit">en esta hoja</div></div>
+    <div class="kpi-card blue"><div class="label">Ganancia Promedio</div><div class="value">${gananciaAvgH.toFixed(1)}</div><div class="unit">kg/animal</div></div>
+    <div class="kpi-card red"><div class="label">GDP Máx.</div><div class="value">${conGDP.length ? Math.max(...conGDP.map(a => a.GDP)).toFixed(3) : '-'}</div><div class="unit">kg/día</div></div>
+  `;
+
+  // Torta por estado
+  const estados = ['Excelente', 'Bueno', 'Regular', 'Bajo'];
+  mkChart('chart-pie-estado', {
+    type: 'pie',
+    data: {
+      labels: estados.map(e => `${e} (${filtrados.filter(a => a.ESTADO === e).length})`),
+      datasets: [{
+        data: estados.map(e => filtrados.filter(a => a.ESTADO === e).length),
+        backgroundColor: ['#3ecf8ecc', '#5b7cfacc', '#f0b429cc', '#e05c4acc'],
+        borderColor: ['#3ecf8e', '#5b7cfa', '#f0b429', '#e05c4a'],
+        borderWidth: 2
+      }]
+    },
+    options: {
+      plugins: {
+        legend: { position: 'right', labels: { color: '#8b949e', font: { family: 'DM Mono', size: 11 }, padding: 14 } },
+        tooltip: CHART_DEFAULTS.plugins.tooltip
+      }
+    }
+  });
+
+  // Histograma GDP
+  const gdpVals = conGDP.map(a => a.GDP);
+  const bins = buildHistogram(gdpVals, 12);
+  mkChart('chart-hist-gdp', chartCfg('bar', {
+    labels: bins.map(b => b.label),
+    datasets: [{
+      label: 'Cantidad de animales',
+      data: bins.map(b => b.count),
+      backgroundColor: bins.map(b => {
+        const center = (b.min + b.max) / 2;
+        if (center >= 0.9) return '#3ecf8ecc';
+        if (center >= 0.6) return '#5b7cfacc';
+        if (center >= 0.3) return '#f0b429cc';
+        return '#e05c4acc';
+      }),
+      borderWidth: 0, borderRadius: 4
+    }]
+  }, { plugins: { legend: { display: false } } }));
+
+  // Scatter
+  const scatterData = conGDP.map(a => ({ x: a.PESO_INI, y: a.GDP, label: a.IDV, estado: a.ESTADO }));
+  mkChart('chart-scatter', {
+    type: 'scatter',
+    data: {
+      datasets: [{
+        label: 'Peso Inicial vs GDP',
+        data: scatterData,
+        backgroundColor: scatterData.map(d => estadoColor(d.estado) + '99'),
+        borderColor: scatterData.map(d => estadoColor(d.estado)),
+        borderWidth: 1,
+        pointRadius: 5,
+        pointHoverRadius: 7
+      }]
+    },
+    options: {
+      ...deepMerge({ ...CHART_DEFAULTS }, {}),
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          ...CHART_DEFAULTS.plugins.tooltip,
+          callbacks: { label: ctx => `${ctx.raw.label}: ${ctx.raw.y.toFixed(3)} kg/día` }
+        }
+      }
+    }
+  });
+
+  // Bar ganancia top 20
+  const top20 = [...filtrados].sort((a, b) => b.GANANCIA - a.GANANCIA).slice(0, 20);
+  mkChart('chart-ganancia-bar', chartCfg('bar', {
+    labels: top20.map(a => a.IDV),
+    datasets: [{
+      label: 'Ganancia Total (kg)',
+      data: top20.map(a => a.GANANCIA),
+      backgroundColor: '#f0b42966',
+      borderColor: '#f0b429',
+      borderWidth: 1, borderRadius: 4
+    }]
+  }, { plugins: { legend: { display: false } } }));
+}
+
+// ============================================================
+// FLUJO
+// ============================================================
+function renderFlujo() {
+  const filtrados = currentSheet ? allAnimals.filter(a => a.HOJA === currentSheet) : allAnimals;
+  const conGDP = filtrados.filter(gdpOk);
+  const total = conGDP.length;
+
+  // Categorías GDP
+  const cats = [
+    { label: 'GDP ≥ 1.2 kg/día', count: conGDP.filter(a => a.GDP >= 1.2).length, color: '#3ecf8e' },
+    { label: '0.9–1.2 kg/día', count: conGDP.filter(a => a.GDP >= 0.9 && a.GDP < 1.2).length, color: '#5b7cfa' },
+    { label: '0.6–0.9 kg/día', count: conGDP.filter(a => a.GDP >= 0.6 && a.GDP < 0.9).length, color: '#f0b429' },
+    { label: '0.3–0.6 kg/día', count: conGDP.filter(a => a.GDP >= 0.3 && a.GDP < 0.6).length, color: '#e8a838' },
+    { label: '< 0.3 kg/día', count: conGDP.filter(a => a.GDP < 0.3).length, color: '#e05c4a' },
+  ];
+
+  mkChart('chart-flujo-bar', chartCfg('bar', {
+    labels: cats.map(c => c.label),
+    datasets: [{
+      label: 'Animales',
+      data: cats.map(c => c.count),
+      backgroundColor: cats.map(c => c.color + 'aa'),
+      borderColor: cats.map(c => c.color),
+      borderWidth: 1, borderRadius: 8
+    }]
+  }, { plugins: { legend: { display: false } } }));
+
+  // Funnel
+  const funnel = document.getElementById('funnel-container');
+  funnel.innerHTML = '';
+  const maxCount = Math.max(...cats.map(c => c.count), 1);
+  cats.forEach((cat, i) => {
+    const pct = total > 0 ? ((cat.count / total) * 100).toFixed(1) : 0;
+    const widthPct = (cat.count / maxCount) * 100;
+    if (i > 0) funnel.innerHTML += `<div class="funnel-connector"></div>`;
+    funnel.innerHTML += `
+      <div class="funnel-step">
+        <div class="funnel-label">${cat.label}</div>
+        <div class="funnel-bar-bg">
+          <div class="funnel-bar-fill" style="width: ${widthPct}%; background: linear-gradient(90deg, ${cat.color}33, ${cat.color}99); color: ${cat.color};">
+            ${cat.count} animales
+          </div>
+        </div>
+        <div class="funnel-value" style="color: ${cat.color};">${pct}%</div>
+      </div>`;
+  });
+
+  // Animales con 3 pesajes
+  const tresPesajes = filtrados.filter(a => a.N_PESAJES >= 3);
+  const cont = document.getElementById('tres-pesajes-container');
+  if (tresPesajes.length === 0) {
+    cont.innerHTML = '<p style="color:var(--muted); font-size:12px; padding: 16px 0;">No hay animales con 3 o más pesajes en esta hoja.</p>';
+  } else {
+    cont.innerHTML = `
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th>IDV</th><th>Lote</th><th>Pesajes</th><th>Peso Inicial</th><th>Peso Final</th><th>Ganancia</th><th>GDP</th><th>Estado</th>
+          </tr></thead>
+          <tbody>
+            ${tresPesajes.map(a => `<tr>
+              <td>${a.IDV}</td>
+              <td><span class="badge-info">${a.LOTE}</span></td>
+              <td style="color:var(--accent)">${a.N_PESAJES}</td>
+              <td>${a.PESO_INI.toFixed(1)} kg</td>
+              <td>${a.PESO_FIN.toFixed(1)} kg</td>
+              <td style="color:var(--accent2)">${a.GANANCIA > 0 ? '+' : ''}${a.GANANCIA} kg</td>
+              <td style="color:var(--accent2)">${a.GDP !== null ? a.GDP.toFixed(3) : '-'}</td>
+              <td><span class="badge-${badgeClass(a.ESTADO)}">${a.ESTADO}</span></td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>`;
+  }
+}
+
+// ============================================================
+// RANKING
+// ============================================================
+function renderRanking() {
+  const hojaFil = document.getElementById('rank-hoja-sel')?.value || '';
+  const loteFil = document.getElementById('rank-lote-sel')?.value || '';
+  const nSel = document.getElementById('rank-n-sel')?.value || '10';
+  const invert = document.getElementById('rank-invert')?.checked;
+
+  let data = allAnimals.filter(a => gdpOk(a));
+  if (hojaFil) data = data.filter(a => a.HOJA === hojaFil);
+  if (loteFil) data = data.filter(a => a.LOTE === loteFil);
+  data.sort((a, b) => invert ? a.GDP - b.GDP : b.GDP - a.GDP);
+  if (nSel !== 'all') data = data.slice(0, parseInt(nSel));
+
+  const maxGDP = data.length ? data[0].GDP : 1;
+  const minGDP = data.length ? data[data.length - 1].GDP : 0;
+  const range = maxGDP - minGDP || 1;
+
+  const list = document.getElementById('ranking-list');
+  list.innerHTML = data.map((a, i) => {
+    const rankClass = i === 0 ? 'gold' : i === 1 ? 'silver' : i === 2 ? 'bronze' : 'normal';
+    const rankEmoji = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`;
+    const barWidth = ((a.GDP - minGDP) / range * 100).toFixed(0);
+    return `
+      <div class="rank-item">
+        <div class="rank-num ${rankClass}">${rankEmoji}</div>
+        <div class="rank-body">
+          <div class="rank-id">${a.IDV}</div>
+          <div class="rank-meta">${a.HOJA} · ${a.LOTE} · ${a.GANANCIA > 0 ? '+' : ''}${a.GANANCIA} kg total · ${a.DIAS || '?'} días</div>
+        </div>
+        <div class="rank-bar-wrap"><div class="rank-bar" style="width:${barWidth}%"></div></div>
+        <div class="rank-gdp">${a.GDP.toFixed(3)} <span style="font-size:12px; color:var(--muted)">kg/d</span></div>
+      </div>`;
+  }).join('');
+}
+
+// ============================================================
+// TABLA
+// ============================================================
+let tablaSortCol = 'GDP';
+let tablaSortAsc = false;
+
+function sortTable(col) {
+  if (tablaSortCol === col) tablaSortAsc = !tablaSortAsc;
+  else { tablaSortCol = col; tablaSortAsc = false; }
+  renderTabla();
+}
+
+function renderTabla() {
+  const hojaFil = document.getElementById('tabla-hoja-sel')?.value || '';
+  const loteFil = document.getElementById('tabla-lote-sel')?.value || '';
+  const estadoFil = document.getElementById('tabla-estado-sel')?.value || '';
+  const search = document.getElementById('tabla-search')?.value.toLowerCase() || '';
+
+  let data = [...allAnimals];
+  if (hojaFil) data = data.filter(a => a.HOJA === hojaFil);
+  if (loteFil) data = data.filter(a => a.LOTE === loteFil);
+  if (estadoFil) data = data.filter(a => a.ESTADO === estadoFil);
+  if (search) data = data.filter(a => a.IDV.toLowerCase().includes(search));
+
+  data.sort((a, b) => {
+    const av = a[tablaSortCol] ?? -Infinity;
+    const bv = b[tablaSortCol] ?? -Infinity;
+    return tablaSortAsc ? (av > bv ? 1 : -1) : (av < bv ? 1 : -1);
+  });
+
+  const maxGDP = Math.max(...data.filter(gdpOk).map(a => a.GDP), 1);
+  const q15 = quantile(allAnimals.filter(gdpOk).map(a => a.GDP), 0.15);
+  const bajos = data.filter(a => gdpOk(a) && a.GDP < q15);
+  if (bajos.length) {
+    document.getElementById('alert-tabla').innerHTML = `<div class="alert-banner" style="margin-bottom:16px;"><span class="icon">⚠️</span><div><h4>${bajos.length} animales en el 15% inferior</h4><p>GDP < ${q15.toFixed(3)} kg/día: ${bajos.slice(0, 6).map(a => a.IDV).join(', ')}${bajos.length > 6 ? '...' : ''}</p></div></div>`;
+  } else {
+    document.getElementById('alert-tabla').innerHTML = '';
+  }
+
+  document.getElementById('main-tbody').innerHTML = data.map(a => {
+    const gdpStr = a.GDP !== null ? a.GDP.toFixed(3) : '-';
+    const barW = a.GDP !== null ? Math.round((a.GDP / maxGDP) * 80) : 0;
+    const barColor = estadoColor(a.ESTADO);
+    return `<tr>
+      <td style="font-weight:500">${a.IDV}</td>
+      <td><span class="badge-info">${a.HOJA}</span></td>
+      <td>${a.LOTE}</td>
+      <td>${a.PESO_INI.toFixed(1)} kg</td>
+      <td>${a.PESO_FIN.toFixed(1)} kg</td>
+      <td style="color:${a.GANANCIA >= 0 ? 'var(--accent2)' : 'var(--accent3)'}">${a.GANANCIA > 0 ? '+' : ''}${a.GANANCIA} kg</td>
+      <td>${a.DIAS || '-'}</td>
+      <td>
+        <div class="mini-bar-wrap">
+          <span style="width:50px; text-align:right; display:inline-block;">${gdpStr}</span>
+          <div class="mini-bar" style="width:${barW}px; background:${barColor}88;"></div>
+        </div>
+      </td>
+      <td><span class="badge-${badgeClass(a.ESTADO)}">${a.ESTADO}</span></td>
+    </tr>`;
+  }).join('');
+}
+
+function badgeClass(e) {
+  return { 'Excelente': 'ok', 'Bueno': 'info', 'Regular': 'warn', 'Bajo': 'bad', 'Sin GDP': 'warn' }[e] || 'warn';
+}
+
+// ============================================================
+// LOTES
+// ============================================================
+function renderLotes() {
+  const lotes = [...new Set(allAnimals.map(a => a.LOTE))];
+  const grid = document.getElementById('lotes-grid');
+  grid.innerHTML = lotes.map(lote => {
+    const animals = allAnimals.filter(a => a.LOTE === lote);
+    const conGDP = animals.filter(gdpOk);
+    const gdpAvg = conGDP.length ? avg(conGDP.map(a => a.GDP)).toFixed(3) : '-';
+    const pesoTotal = sum(animals.map(a => a.PESO_FIN)).toFixed(0);
+    const gananciaTotal = sum(animals.map(a => a.GANANCIA)).toFixed(0);
+    const excelentes = animals.filter(a => a.ESTADO === 'Excelente').length;
+    return `
+      <div class="lote-card">
+        <div class="lote-name">${lote}</div>
+        <div class="lote-stat"><span class="lk">Animales</span><span class="lv">${animals.length}</span></div>
+        <div class="lote-stat"><span class="lk">GDP Promedio</span><span class="lv" style="color:var(--accent2)">${gdpAvg} kg/d</span></div>
+        <div class="lote-stat"><span class="lk">Ganancia Total</span><span class="lv">+${Number(gananciaTotal).toLocaleString()} kg</span></div>
+        <div class="lote-stat"><span class="lk">Peso Final Total</span><span class="lv">${Number(pesoTotal).toLocaleString()} kg</span></div>
+        <div class="lote-stat"><span class="lk">Excelentes</span><span class="lv" style="color:var(--accent)">${excelentes}</span></div>
+      </div>`;
+  }).join('');
+
+  // Bar por lote
+  const lotesData = lotes.map(l => ({
+    lote: l,
+    gdp: avg(allAnimals.filter(a => a.LOTE === l && gdpOk(a)).map(a => a.GDP))
+  })).sort((a, b) => b.gdp - a.gdp);
+
+  mkChart('chart-lotes-bar', chartCfg('bar', {
+    labels: lotesData.map(d => d.lote),
+    datasets: [{
+      label: 'GDP Promedio (kg/día)',
+      data: lotesData.map(d => d.gdp.toFixed(3)),
+      backgroundColor: lotesData.map((_, i) => ['#f0b429', '#3ecf8e', '#5b7cfa', '#e05c4a', '#a78bfa', '#34d399', '#fb7185', '#fbbf24'][i % 8] + 'aa'),
+      borderColor: lotesData.map((_, i) => ['#f0b429', '#3ecf8e', '#5b7cfa', '#e05c4a', '#a78bfa', '#34d399', '#fb7185', '#fbbf24'][i % 8]),
+      borderWidth: 1, borderRadius: 8
+    }]
+  }, { plugins: { legend: { display: false } }, indexAxis: 'y' }));
+}
+
+// ============================================================
+// EXPORT CSV
+// ============================================================
+function exportCSV() {
+  const headers = ['IDV', 'HOJA', 'LOTE', 'PESO_INI', 'PESO_FIN', 'GANANCIA', 'DIAS', 'GDP', 'ESTADO', 'N_PESAJES'];
+  const rows = allAnimals.map(a => headers.map(h => a[h] ?? '').join(','));
+  const csv = [headers.join(','), ...rows].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'pesaje_resultado.csv'; a.click();
+}
+
+// ============================================================
+// HELPERS ESTADÍSTICOS
+// ============================================================
+function quantile(arr, q) {
+  const sorted = [...arr].sort((a, b) => a - b);
+  const pos = (sorted.length - 1) * q;
+  const base = Math.floor(pos);
+  const rest = pos - base;
+  return sorted[base + 1] !== undefined ? sorted[base] + rest * (sorted[base + 1] - sorted[base]) : sorted[base];
+}
+
+function buildHistogram(values, bins) {
+  if (!values.length) return [];
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const step = (max - min) / bins;
+  return Array.from({ length: bins }, (_, i) => {
+    const lo = min + i * step;
+    const hi = lo + step;
+    return {
+      label: lo.toFixed(2),
+      min: lo, max: hi,
+      count: values.filter(v => v >= lo && (i === bins - 1 ? v <= hi : v < hi)).length
+    };
+  });
+}
+</script>
+</body>
+</html>
